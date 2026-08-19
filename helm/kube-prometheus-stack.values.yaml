@@ -1,0 +1,19 @@
+# Minimal values for kube-prometheus-stack.
+# Install only after the cluster is up:
+#   helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+#   helm upgrade --install mon prometheus-community/kube-prometheus-stack -n monitoring --create-namespace -f helm/kube-prometheus-stack.values.yaml
+
+grafana:
+  enabled: true
+  adminPassword: change-me
+
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+
+alertmanager:
+  enabled: false

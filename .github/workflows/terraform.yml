@@ -1,0 +1,33 @@
+name: terraform
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: fmt
+        run: terraform fmt -check -recursive
+
+      - name: init (no backend)
+        run: terraform init -backend=false
+
+      - name: validate
+        run: terraform validate
+
+      # Plan/apply need an Azure identity (OIDC federated credential).
+      # I did not wire secrets here on purpose. Add AZURE_CLIENT_ID /
+      # AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID when you are ready.
