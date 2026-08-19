@@ -1,83 +1,51 @@
 # azure-aks-platform
 
-Personal AKS lab. I built it to have one place where Terraform, GitHub Actions, and a cluster actually live together — not a screenshot of `kubectl get nodes`.
+AKS lab I can actually demo. Terraform builds the network and the cluster; GitHub Actions can `plan` against Azure using **OIDC** (no client secret in the repo).
 
-This is **not** a production landing zone. Node size is small, SKU is Free, and there is no private cluster. If you leave it running, Azure will charge you. `terraform destroy` when you are done.
-
-## What it creates
-
-| Piece | Why it's here |
-| --- | --- |
-| Resource group + VNet | Cluster sits on its own subnet (`10.40.0.0/22`) |
-| AKS | Azure CNI, Azure network policy, workload identity on |
-| ACR (Basic) | AKS kubelet gets `AcrPull` |
-| Key Vault | RBAC, kubelet is `Key Vault Secrets User` |
-
-Helm values for kube-prometheus-stack are in `helm/`. They are **not** applied by Terraform. I install that after `kubectl` works.
+Not a landing zone. One small node, Free SKU, public API. Destroy it or you pay.
 
 ## Layout
 
 ```
-main.tf                 resources
-variables.tf / outputs.tf
-terraform.tfvars.example
-.github/workflows/      fmt + validate (no apply)
-helm/                   Grafana/Prometheus values
-k8s/                    namespace stub
+main.tf / network.tf / aks.tf / acr.tf / keyvault.tf
+.github/workflows/terraform.yml   fmt + validate; plan via OIDC when vars exist
+docs/oidc.md
+k8s/whoami.yaml                   smoke test after the cluster is up
+helm/                             kube-prometheus-stack values (install yourself)
 ```
 
-State stays local unless you uncomment the Azure backend in `versions.tf`. Do not commit `*.tfstate` or `*.tfvars`.
+| Resource | Notes |
+| --- | --- |
+| VNet `10.40.0.0/16` | AKS subnet `/22` |
+| AKS | Azure CNI + network policy, workload identity |
+| ACR Basic | kubelet `AcrPull` |
+| Key Vault | RBAC, kubelet secrets user |
 
-## Run it
+## Laptop
 
-Needs: Azure CLI, Terraform >= 1.6, a subscription with AKS quota in the region you pick.
+Azure CLI, Terraform >= 1.6, quota for AKS in the region.
 
 ```bash
 az login
-az account set --subscription "<id>"
-
-cp terraform.tfvars.example terraform.tfvars
-# edit subscription_id
-
+cp terraform.tfvars.example terraform.tfvars   # subscription_id
 terraform init
-terraform plan
 terraform apply
+az aks get-credentials -g <rg> -n <aks>
+kubectl apply -f k8s/namespace-apps.yaml -f k8s/whoami.yaml
 ```
-
-Credentials:
-
-```bash
-az aks get-credentials --resource-group <rg> --name <aks>
-kubectl get nodes
-```
-
-Optional monitoring:
-
-```bash
-helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
-helm upgrade --install mon prometheus-community/kube-prometheus-stack \
-  -n monitoring --create-namespace \
-  -f helm/kube-prometheus-stack.values.yaml
-```
-
-Tear down:
 
 ```bash
 terraform destroy
 ```
 
-If destroy hangs on the Key Vault, check soft-delete in the portal. Purge protection is off in this lab on purpose.
+## CI / OIDC
 
-## CI
+Push and PRs always run `fmt` + `validate`. That job does not touch Azure.
 
-The workflow only formats and validates. Plan/apply need an Azure identity (OIDC). I left that out so this repo can stay public without a service principal sitting in Actions secrets.
+`terraform plan` runs on `main` (or workflow_dispatch) **after** you set repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` and a federated credential on the identity. How to mint that identity: [github-oidc-azure](https://github.com/IranRibeiro55/github-oidc-azure). Details: [docs/oidc.md](docs/oidc.md).
 
-## Notes I actually care about
-
-- `Standard_B2s` + 1 node is enough to prove the wiring. It is not enough for a real workload.
-- Names get a random suffix so you can apply twice without colliding.
-- I used Azure Linux nodes. Change `os_sku` if you prefer Ubuntu.
+Apply stays off CI on purpose.
 
 ## License
 
-MIT. Use it, fork it, break it.
+MIT.

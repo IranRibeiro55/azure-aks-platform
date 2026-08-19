@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   check:
@@ -28,6 +29,30 @@ jobs:
       - name: validate
         run: terraform validate
 
-      # Plan/apply need an Azure identity (OIDC federated credential).
-      # I did not wire secrets here on purpose. Add AZURE_CLIENT_ID /
-      # AZURE_TENANT_ID / AZURE_SUBSCRIPTION_ID when you are ready.
+  plan:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && vars.AZURE_CLIENT_ID != '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: init
+        run: terraform init -backend=false
+
+      - name: plan
+        run: terraform plan -input=false -no-color -var="subscription_id=${{ vars.AZURE_SUBSCRIPTION_ID }}"
+        env:
+          ARM_USE_OIDC: true
+          ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
